@@ -34,3 +34,25 @@ class Config(BaseModel):
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)
     ollama: OllamaConfig = Field(default_factory=OllamaConfig)
     anthropic: AnthropicConfig = Field(default_factory=AnthropicConfig)
+
+
+ALLOWED_TYPES: frozenset[str] = frozenset(
+    {"feat", "fix", "docs", "refactor", "test", "chore", "perf", "style", "ci", "build"}
+)
+
+
+class Suggestion(BaseModel):
+    type: str
+    scope: str | None = None
+    subject: str
+    body: str | None = None
+
+    def format(self) -> str:
+        header = (
+            f"{self.type}({self.scope}): {self.subject}"
+            if self.scope
+            else f"{self.type}: {self.subject}"
+        )
+        if self.body:
+            return f"{header}\n\n{self.body}"
+        return header
