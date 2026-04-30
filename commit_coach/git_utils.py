@@ -25,6 +25,8 @@ def is_git_repo(cwd: Path) -> bool:
         cwd=cwd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return result.returncode == 0 and result.stdout.strip() == "true"
 
@@ -37,8 +39,11 @@ def get_staged_diff(cwd: Path) -> str:
         cwd=cwd,
         capture_output=True,
         text=True,
-        check=True,
+        encoding="utf-8",
+        errors="replace",
     )
+    if result.returncode != 0:
+        raise GitError(f"git diff failed: {result.stderr.strip()}")
     diff = result.stdout
     if not diff.strip():
         raise NoStagedChangesError("No staged changes.")
@@ -46,6 +51,8 @@ def get_staged_diff(cwd: Path) -> str:
 
 
 def truncate_diff(diff: str, limit: int = 8000) -> str:
+    if limit <= 0:
+        raise ValueError("limit must be positive")
     if len(diff) <= limit:
         return diff
     return diff[:limit] + TRUNCATE_MARKER
