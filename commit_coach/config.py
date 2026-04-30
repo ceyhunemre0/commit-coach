@@ -6,8 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import tomli_w
+from pydantic import ValidationError
 
 from commit_coach.models import Config
+
+
+class ConfigError(Exception):
+    """Raised when the config file or env override is invalid."""
+
 
 DEFAULT_CONFIG_PATH = Path.home() / ".commit-coach" / "config.toml"
 
@@ -30,12 +36,15 @@ def config_path() -> Path:
 
 def load_config() -> Config:
     path = config_path()
-    if path.exists():
-        with path.open("rb") as f:
-            data = tomllib.load(f)
-        cfg = Config.model_validate(data)
-    else:
-        cfg = Config()
+    try:
+        if path.exists():
+            with path.open("rb") as f:
+                data = tomllib.load(f)
+            cfg = Config.model_validate(data)
+        else:
+            cfg = Config()
+    except (tomllib.TOMLDecodeError, ValidationError, OSError) as e:
+        raise ConfigError(f"Failed to load config from {path}: {e}") from e
     _apply_env_overrides(cfg)
     return cfg
 
@@ -65,10 +74,11 @@ def _apply_env_overrides(cfg: Config) -> None:
         val = os.environ.get(env_key)
         if val is None:
             continue
-        if len(path_parts) == 1:
-            # provider field: re-validate through model to enforce Literal constraint
-            updated = Config.model_validate({**cfg.model_dump(), path_parts[0]: val})
-            cfg.__dict__.update(updated.__dict__)
-        else:
-            section = getattr(cfg, path_parts[0])
-            setattr(section, path_parts[1], val)
+        try:
+            if len(path_parts) == 1:
+                setattr(cfg, path_parts[0], val)
+            else:
+                section = getattr(cfg, path_parts[0])
+                setattr(section, path_parts[1], val)
+        except ValidationError as e:
+            raise ConfigError(f"Invalid value for {env_key}: {e}") from e

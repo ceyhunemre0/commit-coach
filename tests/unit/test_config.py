@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from commit_coach.config import (
     DEFAULT_CONFIG_PATH,
@@ -64,3 +65,64 @@ def test_default_config_path_in_home(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("COMMIT_COACH_CONFIG_DIR", raising=False)
     p = config_path()
     assert p == DEFAULT_CONFIG_PATH
+
+
+def test_setattr_invalid_provider_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    cfg = Config()
+    with pytest.raises(ValidationError):
+        cfg.provider = "bogus"  # type: ignore[assignment]
+
+
+def test_set_value_invalid_provider_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    cfg = Config()
+    with pytest.raises(ValidationError):
+        set_value(cfg, "provider", "bogus")
+
+
+def test_load_corrupt_toml_raises_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from commit_coach.config import ConfigError
+
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text("this is not = valid = toml [[")
+    with pytest.raises(ConfigError) as exc:
+        load_config()
+    assert str(cfg_file) in str(exc.value)
+
+
+def test_invalid_env_provider_raises_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from commit_coach.config import ConfigError
+
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("COMMIT_COACH_PROVIDER", "bogus")
+    with pytest.raises(ConfigError) as exc:
+        load_config()
+    assert "COMMIT_COACH_PROVIDER" in str(exc.value)
+
+
+def test_round_trip_preserves_non_default_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    cfg = Config()
+    cfg.provider = "ollama"
+    save_config(cfg)
+    loaded = load_config()
+    assert loaded.provider == "ollama"
+
+
+def test_multiple_env_overrides_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("COMMIT_COACH_OPENAI_API_KEY", "sk-A")
+    monkeypatch.setenv("COMMIT_COACH_OLLAMA_MODEL", "llama-z")
+    monkeypatch.setenv("COMMIT_COACH_PROVIDER", "ollama")
+    loaded = load_config()
+    assert loaded.openai.api_key == "sk-A"
+    assert loaded.ollama.model == "llama-z"
+    assert loaded.provider == "ollama"
