@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -36,15 +36,17 @@ class Config(BaseModel):
     anthropic: AnthropicConfig = Field(default_factory=AnthropicConfig)
 
 
-ALLOWED_TYPES: frozenset[str] = frozenset(
-    {"feat", "fix", "docs", "refactor", "test", "chore", "perf", "style", "ci", "build"}
-)
+CommitType = Literal[
+    "feat", "fix", "docs", "refactor", "test", "chore", "perf", "style", "ci", "build"
+]
+
+ALLOWED_TYPES: frozenset[str] = frozenset(get_args(CommitType))
 
 
 class Suggestion(BaseModel):
-    type: str
+    type: CommitType
     scope: str | None = None
-    subject: str
+    subject: str = Field(min_length=1, max_length=72, pattern=r"^[^\n\r]+$")
     body: str | None = None
 
     def format(self) -> str:
