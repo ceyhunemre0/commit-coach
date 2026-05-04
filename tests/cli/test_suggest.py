@@ -127,3 +127,26 @@ def test_suggest_empty_suggestions_exits_6(
     result = runner.invoke(main, ["suggest", "--cwd", str(tmp_repo)])
     assert result.exit_code == 6
     assert "No valid suggestions" in result.output
+
+
+def test_suggest_config_error_exits_3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Corrupt config file should produce a clean exit 3, not a traceback."""
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "config.toml").write_text("this is = not [[ valid toml")
+    runner = CliRunner()
+    result = runner.invoke(main, ["suggest", "--cwd", str(tmp_path)])
+    assert result.exit_code == 3
+    assert "Config error" in result.output
+
+
+def test_suggest_invalid_provider_override_exits_2(
+    tmp_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--provider bogus` is rejected by Click's Choice before our code runs.
+
+    Click 8.3.x emits exit 2 with "Invalid value for '--provider'" message.
+    """
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_repo))
+    runner = CliRunner()
+    result = runner.invoke(main, ["suggest", "--cwd", str(tmp_repo), "--provider", "bogus"])
+    assert result.exit_code == 2  # Click's Choice rejection

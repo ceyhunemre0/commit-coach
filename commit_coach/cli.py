@@ -58,10 +58,10 @@ def suggest(n: int, cwd: Path | None, provider: str | None) -> None:
     try:
         diff = get_staged_diff(cwd=repo)
     except NotARepoError as e:
-        click.echo(f"Not inside a git repository: {e}")
+        click.echo(f"Not inside a git repository: {e}", err=True)
         sys.exit(2)
     except NoStagedChangesError:
-        click.echo("No staged changes. Run `git add` first.")
+        click.echo("No staged changes. Run `git add` first.", err=True)
         sys.exit(1)
 
     diff = truncate_diff(diff)
