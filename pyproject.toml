@@ -35,7 +35,7 @@ include = ["commit_coach*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=commit_coach --cov-report=term-missing"
+addopts = "--cov=commit_coach --cov-report=term-missing --cov-fail-under=80"
 
 [tool.ruff]
 line-length = 100

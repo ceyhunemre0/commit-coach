@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json as _json
 import sys
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import click
 from pydantic import ValidationError
 
 from commit_coach import __version__
-from commit_coach.config import ConfigError, load_config
+from commit_coach.config import ConfigError, load_config, save_config, set_value
 from commit_coach.git_utils import (
     NoStagedChangesError,
     NotARepoError,
@@ -88,3 +89,46 @@ def suggest(n: int, cwd: Path | None, provider: str | None) -> None:
     for i, s in enumerate(suggestions, 1):
         click.echo(f"{i}. {s.format()}")
         click.echo()
+
+
+@main.group()
+def config() -> None:
+    """Manage commit-coach configuration."""
+
+
+@config.command("get")
+@click.argument("key")
+def config_get(key: str) -> None:
+    cfg = load_config()
+    parts = key.split(".")
+    target: object = cfg
+    try:
+        for part in parts:
+            target = getattr(target, part)
+    except AttributeError:
+        click.echo(f"Unknown key: {key}", err=True)
+        sys.exit(3)
+    click.echo(target if target is not None else "")
+
+
+@config.command("set")
+@click.argument("key")
+@click.argument("value")
+def config_set(key: str, value: str) -> None:
+    cfg = load_config()
+    try:
+        set_value(cfg, key, value)
+    except KeyError:
+        click.echo(f"Unknown key: {key}", err=True)
+        sys.exit(3)
+    except ValidationError as e:
+        click.echo(f"Invalid value for {key}: {e}", err=True)
+        sys.exit(3)
+    save_config(cfg)
+    click.echo(f"Set {key}={value}")
+
+
+@config.command("show")
+def config_show() -> None:
+    cfg = load_config()
+    click.echo(_json.dumps(cfg.model_dump(), indent=2))
