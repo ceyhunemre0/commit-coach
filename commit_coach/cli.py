@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from commit_coach import __version__
@@ -23,6 +24,7 @@ from commit_coach.providers import ProviderError, get_provider
 @click.version_option(__version__, prog_name="commit-coach")
 def main() -> None:
     """commit-coach: AI-powered conventional commit suggestions."""
+    load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
 
 
 @main.command()
