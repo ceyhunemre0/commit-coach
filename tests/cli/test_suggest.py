@@ -150,3 +150,62 @@ def test_suggest_invalid_provider_override_exits_2(
     runner = CliRunner()
     result = runner.invoke(main, ["suggest", "--cwd", str(tmp_repo), "--provider", "bogus"])
     assert result.exit_code == 2  # Click's Choice rejection
+
+
+def test_suggest_json_output_shape(
+    tmp_repo: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """--json emits a parseable JSON array of structured suggestions."""
+    import json
+
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_repo))
+    monkeypatch.setenv("COMMIT_COACH_OPENAI_API_KEY", "sk-test")
+
+    (tmp_repo / "x.txt").write_text("hi\n")
+    subprocess.run(["git", "add", "x.txt"], cwd=tmp_repo, check=True, capture_output=True)
+
+    fake_raw = (
+        '[{"type":"feat","scope":"core","subject":"add x","body":null},'
+        '{"type":"chore","scope":null,"subject":"tidy","body":null}]'
+    )
+    mocker.patch(
+        "commit_coach.providers.openai_provider.OpenAIProvider.generate",
+        return_value=fake_raw,
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main, ["suggest", "--cwd", str(tmp_repo), "--json"], catch_exceptions=False
+    )
+    assert result.exit_code == 0
+
+    payload = json.loads(result.output)
+    assert isinstance(payload, list)
+    assert len(payload) == 2
+    assert payload[0]["message"] == "feat(core): add x"
+    assert payload[0]["type"] == "feat"
+    assert payload[0]["scope"] == "core"
+    assert payload[0]["subject"] == "add x"
+    assert payload[1]["message"] == "chore: tidy"
+
+
+def test_suggest_json_output_omits_numbered_text(
+    tmp_repo: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    """When --json is used, the human-readable numbered output must not be printed."""
+    monkeypatch.setenv("COMMIT_COACH_CONFIG_DIR", str(tmp_repo))
+    monkeypatch.setenv("COMMIT_COACH_OPENAI_API_KEY", "sk-test")
+
+    (tmp_repo / "x.txt").write_text("hi\n")
+    subprocess.run(["git", "add", "x.txt"], cwd=tmp_repo, check=True, capture_output=True)
+
+    fake_raw = '[{"type":"feat","scope":null,"subject":"add x","body":null}]'
+    mocker.patch(
+        "commit_coach.providers.openai_provider.OpenAIProvider.generate",
+        return_value=fake_raw,
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["suggest", "--cwd", str(tmp_repo), "--json"])
+    assert result.exit_code == 0
+    assert "1. feat: add x" not in result.output

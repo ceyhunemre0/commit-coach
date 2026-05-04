@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from commit_coach import __version__
@@ -23,6 +24,7 @@ from commit_coach.providers import ProviderError, get_provider
 @click.version_option(__version__, prog_name="commit-coach")
 def main() -> None:
     """commit-coach: AI-powered conventional commit suggestions."""
+    load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
 
 
 @main.command()
@@ -39,7 +41,14 @@ def main() -> None:
     default=None,
     help="Override configured provider.",
 )
-def suggest(n: int, cwd: Path | None, provider: str | None) -> None:
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    default=False,
+    help="Emit suggestions as a JSON array instead of numbered text.",
+)
+def suggest(n: int, cwd: Path | None, provider: str | None, as_json: bool) -> None:
     """Generate conventional commit message suggestions for staged changes."""
     repo = cwd or Path.cwd()
 
@@ -85,6 +94,11 @@ def suggest(n: int, cwd: Path | None, provider: str | None) -> None:
         click.echo("No valid suggestions returned. Raw response:", err=True)
         click.echo(raw, err=True)
         sys.exit(6)
+
+    if as_json:
+        payload = [{**s.model_dump(), "message": s.format()} for s in suggestions]
+        click.echo(_json.dumps(payload, indent=2))
+        return
 
     for i, s in enumerate(suggestions, 1):
         click.echo(f"{i}. {s.format()}")
