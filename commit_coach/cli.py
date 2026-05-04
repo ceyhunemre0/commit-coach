@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import click
+from pydantic import ValidationError
+
+from commit_coach import __version__
+from commit_coach.config import ConfigError, load_config
+from commit_coach.git_utils import (
+    NoStagedChangesError,
+    NotARepoError,
+    get_staged_diff,
+    truncate_diff,
+)
+from commit_coach.parser import ParseError, parse_response
+from commit_coach.providers import ProviderError, get_provider
+
+
+@click.group()
+@click.version_option(__version__, prog_name="commit-coach")
+def main() -> None:
+    """commit-coach: AI-powered conventional commit suggestions."""
+
+
+@main.command()
+@click.option("--n", type=int, default=3, help="Number of candidates.")
+@click.option(
+    "--cwd",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Repository path (defaults to current directory).",
+)
+@click.option(
+    "--provider",
+    type=click.Choice(["openai", "ollama", "anthropic"]),
+    default=None,
+    help="Override configured provider.",
+)
+def suggest(n: int, cwd: Path | None, provider: str | None) -> None:
+    """Generate conventional commit message suggestions for staged changes."""
+    repo = cwd or Path.cwd()
+
+    try:
+        cfg = load_config()
+    except ConfigError as e:
+        click.echo(f"Config error: {e}", err=True)
+        sys.exit(3)
+
+    if provider:
+        try:
+            cfg.provider = provider  # type: ignore[assignment]
+        except ValidationError as e:
+            click.echo(f"Config error: {e}", err=True)
+            sys.exit(3)
+
+    try:
+        diff = get_staged_diff(cwd=repo)
+    except NotARepoError as e:
+        click.echo(f"Not inside a git repository: {e}")
+        sys.exit(2)
+    except NoStagedChangesError:
+        click.echo("No staged changes. Run `git add` first.")
+        sys.exit(1)
+
+    diff = truncate_diff(diff)
+
+    try:
+        provider_impl = get_provider(cfg)
+        raw = provider_impl.generate(diff, n=n)
+    except ProviderError as e:
+        click.echo(f"Provider error: {e}", err=True)
+        sys.exit(5)
+
+    try:
+        suggestions = parse_response(raw)
+    except ParseError as e:
+        click.echo(f"LLM returned malformed output: {e}", err=True)
+        click.echo(raw, err=True)
+        sys.exit(6)
+
+    if not suggestions:
+        click.echo("No valid suggestions returned. Raw response:", err=True)
+        click.echo(raw, err=True)
+        sys.exit(6)
+
+    for i, s in enumerate(suggestions, 1):
+        click.echo(f"{i}. {s.format()}")
+        click.echo()
